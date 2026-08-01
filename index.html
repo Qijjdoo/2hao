@@ -1,0 +1,571 @@
+<!DOCTYPE html>
+<html lang="zh">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>账本</title>
+<style>
+* { margin:0; padding:0; box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
+
+:root {
+  --bg:#000; --surface:#0f0f0f; --surface2:#1a1a1a; --border:#2a2a2a;
+  --text:#e8e8e8; --text-dim:#555;
+  --yellow:#f5c518; --green:#4caf72; --red:#e05252; --purple:#b088f5;
+}
+body.light {
+  --bg:#fff; --surface:#f4f4f4; --surface2:#e8e8e8; --border:#d0d0d0;
+  --text:#111; --text-dim:#999;
+  --yellow:#b8860b; --green:#2e7d4f; --red:#c0392b; --purple:#7c4fd0;
+}
+
+html, body {
+  background: var(--bg);
+  color: var(--text);
+  font-family: -apple-system, 'PingFang SC', 'Helvetica Neue', sans-serif;
+  height: 100%;
+  overflow: hidden;
+  user-select: none;
+  transition: background .2s, color .2s;
+}
+
+#app { display:flex; flex-direction:column; height:100dvh; overflow:hidden; position:relative; }
+
+.page { display:none; flex:1; overflow-y:auto; padding:28px 20px 60px; }
+.page.active { display:block; }
+
+/* ── OVERVIEW ── */
+.net-asset { margin-bottom:28px; }
+.net-asset .label { font-size:12px; color:var(--text-dim); letter-spacing:1px; margin-bottom:4px; }
+.net-asset .amount { font-size:44px; font-weight:700; color:var(--yellow); letter-spacing:-1px; line-height:1.1; }
+
+.stats-row { display:flex; gap:12px; margin-bottom:28px; }
+.stat-card { flex:1; background:var(--surface); border:1px solid var(--border); border-radius:0; padding:16px 14px; }
+.stat-card .label { font-size:11px; color:var(--text-dim); letter-spacing:.8px; margin-bottom:6px; }
+.stat-card .amount { font-size:22px; font-weight:600; color:var(--text); }
+
+.debt-section .section-title { font-size:11px; color:var(--text-dim); letter-spacing:1px; margin-bottom:12px; }
+.debt-list { display:flex; flex-direction:column; gap:10px; }
+.debt-item { background:var(--surface); border:1px solid var(--border); border-radius:0;
+  padding:14px 16px; display:flex; justify-content:space-between; align-items:center; }
+.debt-item .name { font-size:14px; color:var(--text); }
+.debt-item .amount { font-size:16px; font-weight:600; color:var(--red); }
+.empty-debt { color:var(--text-dim); font-size:13px; padding:20px 0; text-align:center; }
+
+
+
+/* ── OVERLAY ── */
+.overlay { position:fixed; inset:0; background:rgba(0,0,0,.5); z-index:40; opacity:0; pointer-events:none; }
+
+/* ── SIDE PANEL (明细, left) ── */
+#side-panel { position:fixed; top:0; left:0; width:88vw; max-width:360px; height:100dvh;
+  background:var(--surface); z-index:50; transform:translateX(-100%);
+  display:flex; flex-direction:column; overflow:hidden; }
+
+.side-panel-header { padding:20px 20px 16px; border-bottom:1px solid var(--border); flex-shrink:0; }
+.side-panel-header .totals { display:flex; gap:24px; }
+.side-panel-header .total-item { font-size:14px; font-weight:700; color:var(--purple); }
+.side-panel-header .total-item span { color:var(--text-dim); font-weight:400; font-size:12px; margin-right:4px; }
+
+.side-panel-body { flex:1; overflow-y:auto; padding:12px 0; }
+.day-sep { height:20px; }
+
+.record-row { display:flex; align-items:center; padding:10px 20px; gap:8px; }
+.record-row .amount-text { flex:1; font-size:15px; font-weight:500; font-variant-numeric:tabular-nums; }
+.record-row.income .amount-text { color:var(--green); }
+.record-row.expense .amount-text { color:var(--red); }
+.record-row .date-text { color:var(--text-dim); font-size:13px; cursor:pointer; }
+.record-row .del-btn { background:none; border:none; color:var(--text-dim);
+  font-size:20px; font-weight:300; cursor:pointer; padding:0 0 0 8px; line-height:1; flex-shrink:0; }
+.record-row .del-btn:active { color:var(--red); }
+.empty-records { text-align:center; color:var(--text-dim); font-size:13px; padding:40px 20px; }
+
+/* ── BOTTOM PANEL (收支, up) ── */
+#bottom-panel { position:fixed; bottom:0; left:0; right:0; height:300px;
+  background:var(--surface); border-top:1px solid var(--border); border-radius:0;
+  z-index:50; transform:translateY(100%); display:flex; flex-direction:column;
+  padding:0 20px 36px; overflow:hidden; }
+
+.bottom-panel-handle { width:36px; height:4px; background:var(--border);
+  border-radius:2px; margin:12px auto 16px; flex-shrink:0; }
+
+.bp-section { margin-bottom:16px; }
+.bp-label { font-size:11px; color:var(--text-dim); letter-spacing:1px; margin-bottom:10px; }
+.income-btns { display:flex; gap:10px; }
+.income-btn { flex:1; background:var(--surface2); border:1px solid var(--border); border-radius:0;
+  padding:12px 0; color:var(--green); font-size:15px; font-weight:600; cursor:pointer; text-align:center; }
+.income-btn:active { opacity:.7; }
+
+.expense-row { display:flex; gap:10px; }
+.expense-row input { flex:1; background:var(--surface2); border:1px solid var(--border); border-radius:0;
+  padding:12px 14px; color:var(--text); font-size:14px; outline:none; }
+.expense-row input:focus { border-color:var(--red); }
+.expense-row input::placeholder { color:var(--text-dim); }
+.btn-expense { background:var(--red); color:#fff; border:none; border-radius:0;
+  padding:12px 18px; font-size:14px; font-weight:700; cursor:pointer; }
+.btn-expense:active { opacity:.8; }
+
+.income-custom-row { display:flex; gap:10px; margin-top:10px; }
+.income-custom-row input { flex:1; background:var(--surface2); border:1px solid var(--border); border-radius:0;
+  padding:12px 14px; color:var(--text); font-size:14px; outline:none; }
+.income-custom-row input:focus { border-color:var(--green); }
+.income-custom-row input::placeholder { color:var(--text-dim); }
+.btn-income-confirm { background:var(--green); color:#fff; border:none; border-radius:0;
+  padding:12px 18px; font-size:14px; font-weight:700; cursor:pointer; }
+
+/* ── SETTINGS PANEL (right) ── */
+#settings-panel { position:fixed; top:0; right:0; width:88vw; max-width:360px; height:100dvh;
+  background:var(--surface); z-index:50; transform:translateX(100%);
+  display:flex; flex-direction:column; overflow:hidden; }
+
+.settings-panel-header { padding:20px 20px 16px; border-bottom:1px solid var(--border);
+  flex-shrink:0; font-size:18px; font-weight:700; color:var(--text); }
+.settings-panel-body { flex:1; overflow-y:auto; padding:20px; }
+
+.settings-section-title { font-size:11px; color:var(--text-dim); letter-spacing:1px; margin-bottom:12px; }
+
+.theme-toggle { display:flex; gap:10px; margin-bottom:28px; }
+.theme-btn { flex:1; padding:12px 0; border:1px solid var(--border); border-radius:0;
+  font-size:14px; font-weight:600; cursor:pointer; text-align:center;
+  background:var(--surface2); color:var(--text); }
+.theme-btn.active { border-color:var(--yellow); color:var(--yellow); }
+
+.settings-add { display:flex; gap:8px; margin-bottom:20px; }
+.settings-add input { flex:1; background:var(--surface2); border:1px solid var(--border); border-radius:0;
+  padding:11px 12px; color:var(--text); font-size:13px; outline:none; min-width:0; }
+.settings-add input:focus { border-color:var(--yellow); }
+.settings-add input::placeholder { color:var(--text-dim); }
+.btn-add { background:var(--yellow); color:#000; border:none; border-radius:0;
+  padding:11px 14px; font-size:13px; font-weight:700; cursor:pointer; flex-shrink:0; }
+
+.debt-setting-list { display:flex; flex-direction:column; gap:10px; }
+.debt-setting-item { background:var(--surface2); border:1px solid var(--border); border-radius:0;
+  padding:12px 14px; display:flex; align-items:center; gap:8px; }
+.debt-setting-item .name-label { font-size:13px; color:var(--text); min-width:50px; flex-shrink:0; }
+.debt-setting-item input { flex:1; background:var(--bg); border:1px solid var(--border); border-radius:0;
+  padding:7px 10px; color:var(--text); font-size:13px; outline:none; text-align:right; min-width:0; }
+.debt-setting-item input:focus { border-color:var(--yellow); }
+.debt-setting-item .btn-save { background:var(--surface); border:1px solid var(--border); border-radius:0;
+  padding:7px 10px; color:var(--yellow); font-size:12px; font-weight:600; cursor:pointer; white-space:nowrap; flex-shrink:0; }
+.debt-setting-item .btn-del { background:none; border:none; color:var(--red);
+  font-size:20px; cursor:pointer; padding:0 2px; flex-shrink:0; }
+
+/* ── DATE MODAL ── */
+#date-modal { position:fixed; inset:0; z-index:100; display:none; align-items:center; justify-content:center; }
+#date-modal.open { display:flex; }
+#date-modal-bg { position:absolute; inset:0; background:rgba(0,0,0,.6); }
+#date-modal-box { position:relative; background:var(--surface); border:1px solid var(--border);
+  border-radius:0; padding:24px 20px; width:260px; z-index:1; }
+#date-modal-box .modal-title { font-size:14px; color:var(--text-dim); margin-bottom:14px; }
+#date-modal-box input[type=date] { width:100%; background:var(--surface2); border:1px solid var(--border);
+  border-radius:0; padding:10px 12px; color:var(--text); font-size:15px; outline:none;
+  -webkit-appearance:none; appearance:none; }
+#date-modal-box input[type=date]::-webkit-calendar-picker-indicator { filter:invert(0.5); }
+body.light #date-modal-box input[type=date]::-webkit-calendar-picker-indicator { filter:none; }
+.modal-btns { display:flex; gap:10px; margin-top:16px; }
+.modal-btns button { flex:1; padding:11px 0; border:none; border-radius:0;
+  font-size:14px; font-weight:600; cursor:pointer; }
+.modal-btn-cancel { background:var(--surface2); color:var(--text-dim); }
+.modal-btn-confirm { background:var(--yellow); color:#000; }
+</style>
+</head>
+<body>
+<div id="app">
+
+  <div id="page-overview" class="page active">
+    <div class="net-asset">
+      <div class="label">净资金</div>
+      <div class="amount" id="net-amount">¥0</div>
+    </div>
+    <div class="stats-row">
+      <div class="stat-card">
+        <div class="label">资金</div>
+        <div class="amount" id="asset-amount">¥0</div>
+      </div>
+      <div class="stat-card">
+        <div class="label">负债</div>
+        <div class="amount" id="debt-total-amount" style="color:var(--red)">¥0</div>
+      </div>
+    </div>
+    <div class="debt-section">
+      <div class="section-title">负债明细</div>
+      <div class="debt-list" id="debt-overview-list">
+        <div class="empty-debt">暂无负债账户</div>
+      </div>
+    </div>
+  </div>
+
+  <div class="overlay" id="overlay" onclick="closeAllPanels()"></div>
+
+  <!-- SIDE PANEL: 明细，右滑打开 -->
+  <div id="side-panel">
+    <div class="side-panel-header">
+      <div class="totals">
+        <div class="total-item" id="total-income-display"><span>收入</span>¥0</div>
+        <div class="total-item" id="total-expense-display"><span>支出</span>¥0</div>
+      </div>
+    </div>
+    <div class="side-panel-body" id="side-panel-body">
+      <div class="empty-records">暂无记录</div>
+    </div>
+  </div>
+
+  <!-- BOTTOM PANEL: 收支，上滑打开 -->
+  <div id="bottom-panel">
+    <div class="bottom-panel-handle"></div>
+    <div class="bp-section">
+      <div class="bp-label">收入</div>
+      <div class="income-btns">
+        <button class="income-btn" onclick="addIncome(100)">+100</button>
+        <button class="income-btn" onclick="addIncome(200)">+200</button>
+        <button class="income-btn" onclick="showCustomIncome()">自定义</button>
+      </div>
+      <div class="income-custom-row" id="custom-income-row" style="display:none">
+        <input id="custom-income-input" type="number" placeholder="自定义金额" inputmode="decimal">
+        <button class="btn-income-confirm" onclick="confirmCustomIncome()">确认</button>
+      </div>
+    </div>
+    <div class="bp-section">
+      <div class="bp-label">支出</div>
+      <div class="expense-row">
+        <input id="expense-input" type="number" placeholder="输入支出金额" inputmode="decimal">
+        <button class="btn-expense" onclick="addExpense()">确认</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- SETTINGS PANEL: 左滑打开（从右侧） -->
+  <div id="settings-panel">
+    <div class="settings-panel-header">设置</div>
+    <div class="settings-panel-body">
+      <div class="settings-section-title">背景颜色</div>
+      <div class="theme-toggle">
+        <button class="theme-btn active" id="theme-btn-dark" onclick="setTheme('dark')">纯黑</button>
+        <button class="theme-btn" id="theme-btn-light" onclick="setTheme('light')">纯白</button>
+      </div>
+      <div class="settings-section-title">负债账户</div>
+      <div class="settings-add">
+        <input id="new-debt-name" type="text" placeholder="账户名称" maxlength="12">
+        <input id="new-debt-amount" type="number" placeholder="金额" style="width:80px;flex:none" inputmode="decimal">
+        <button class="btn-add" onclick="addDebtAccount()">添加</button>
+      </div>
+      <div class="debt-setting-list" id="debt-setting-list"></div>
+    </div>
+  </div>
+
+  <!-- DATE MODAL -->
+  <div id="date-modal">
+    <div id="date-modal-bg" onclick="closeDateModal()"></div>
+    <div id="date-modal-box">
+      <div class="modal-title">修改日期</div>
+      <input type="date" id="date-modal-input">
+      <div class="modal-btns">
+        <button class="modal-btn-cancel" onclick="closeDateModal()">取消</button>
+        <button class="modal-btn-confirm" onclick="confirmDateEdit()">确认</button>
+      </div>
+    </div>
+  </div>
+
+</div>
+<script>
+// ── STATE ──
+let state = { records:[], debts:[], theme:'dark' };
+let editingRecordId = null;
+
+function loadState() {
+  try { const s=localStorage.getItem('zhangben_v3'); if(s) state=JSON.parse(s); } catch(e){}
+}
+function saveState() { localStorage.setItem('zhangben_v3', JSON.stringify(state)); }
+loadState();
+
+// ── COMPUTED ──
+function totalIncome() { return state.records.filter(r=>r.type==='income').reduce((a,r)=>a+r.amount,0); }
+function totalExpense() { return state.records.filter(r=>r.type==='expense').reduce((a,r)=>a+r.amount,0); }
+function asset() { return totalIncome()-totalExpense(); }
+function totalDebt() { return state.debts.reduce((a,d)=>a+d.amount,0); }
+function netAsset() { return asset()-totalDebt(); }
+
+function fmt(n) {
+  const abs=Math.abs(n);
+  return (n<0?'-':'')+'¥'+abs.toLocaleString('zh-CN',{minimumFractionDigits:0,maximumFractionDigits:2});
+}
+function fmtDate(iso) { return iso.slice(0,10).replace(/-/g,'/'); }
+function todayStr() {
+  const d=new Date();
+  return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');
+}
+function uid() { return Date.now().toString(36)+Math.random().toString(36).slice(2,6); }
+function esc(s) { return s.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;'); }
+
+// ── THEME ──
+function setTheme(t) {
+  state.theme=t;
+  document.body.classList.toggle('light',t==='light');
+  document.getElementById('theme-btn-dark').classList.toggle('active',t==='dark');
+  document.getElementById('theme-btn-light').classList.toggle('active',t==='light');
+  saveState();
+}
+setTheme(state.theme||'dark');
+
+// ── RENDER ──
+function render() {
+  const net=netAsset();
+  document.getElementById('net-amount').textContent=fmt(net);
+  document.getElementById('net-amount').style.color=net<0?'var(--red)':'var(--yellow)';
+  document.getElementById('asset-amount').textContent=fmt(asset());
+  document.getElementById('asset-amount').style.color='var(--green)';
+  document.getElementById('debt-total-amount').textContent=fmt(totalDebt());
+
+  const dl=document.getElementById('debt-overview-list');
+  dl.innerHTML=state.debts.length===0
+    ?'<div class="empty-debt">暂无负债账户</div>'
+    :state.debts.map(d=>`<div class="debt-item"><div class="name">${esc(d.name)}</div><div class="amount">${fmt(d.amount)}</div></div>`).join('');
+
+  document.getElementById('debt-setting-list').innerHTML=state.debts.map(d=>`
+    <div class="debt-setting-item">
+      <div class="name-label">${esc(d.name)}</div>
+      <input type="number" value="${d.amount}" id="debt-input-${d.id}" inputmode="decimal">
+      <button class="btn-save" onclick="saveDebt('${d.id}')">保存</button>
+      <button class="btn-del" onclick="deleteDebt('${d.id}')">×</button>
+    </div>`).join('');
+
+  document.getElementById('total-income-display').innerHTML=`<span>收入</span>${fmt(totalIncome())}`;
+  document.getElementById('total-expense-display').innerHTML=`<span>支出</span>${fmt(totalExpense())}`;
+  renderRecords();
+}
+
+function renderRecords() {
+  const body=document.getElementById('side-panel-body');
+  if(state.records.length===0){body.innerHTML='<div class="empty-records">暂无记录</div>';return;}
+  const groups={};
+  [...state.records].sort((a,b)=>b.date.localeCompare(a.date)).forEach(r=>{
+    const day=r.date.slice(0,10);
+    if(!groups[day]) groups[day]=[];
+    groups[day].push(r);
+  });
+  const days=Object.keys(groups).sort((a,b)=>b.localeCompare(a));
+  let html='';
+  days.forEach((day,idx)=>{
+    if(idx>0) html+='<div class="day-sep"></div>';
+    groups[day].forEach(r=>{
+      const sign=r.type==='income'?'+':'-';
+      const cls=r.type==='income'?'income':'expense';
+      html+=`<div class="record-row ${cls}">
+        <div class="amount-text">${sign}${r.amount}</div>
+        <div class="date-text" onclick="openDateModal('${r.id}')">${fmtDate(r.date)}</div>
+        <button class="del-btn" onclick="deleteRecord('${r.id}')">−</button>
+      </div>`;
+    });
+  });
+  body.innerHTML=html;
+}
+
+// ── ACTIONS ──
+function addIncome(amount) {
+  state.records.push({id:uid(),type:'income',amount,date:todayStr()});
+  saveState();render();closeAllPanels();
+}
+function showCustomIncome() {
+  const row=document.getElementById('custom-income-row');
+  row.style.display=row.style.display==='none'?'flex':'none';
+  if(row.style.display==='flex') document.getElementById('custom-income-input').focus();
+}
+function confirmCustomIncome() {
+  const val=parseFloat(document.getElementById('custom-income-input').value);
+  if(!val||val<=0) return;
+  state.records.push({id:uid(),type:'income',amount:val,date:todayStr()});
+  saveState();render();
+  document.getElementById('custom-income-input').value='';
+  document.getElementById('custom-income-row').style.display='none';
+  closeAllPanels();
+}
+function addExpense() {
+  const val=parseFloat(document.getElementById('expense-input').value);
+  if(!val||val<=0) return;
+  state.records.push({id:uid(),type:'expense',amount:val,date:todayStr()});
+  saveState();render();
+  document.getElementById('expense-input').value='';
+  closeAllPanels();
+}
+function deleteRecord(id) { state.records=state.records.filter(r=>r.id!==id);saveState();render(); }
+
+function addDebtAccount() {
+  const name=document.getElementById('new-debt-name').value.trim();
+  const amount=parseFloat(document.getElementById('new-debt-amount').value)||0;
+  if(!name) return;
+  state.debts.push({id:uid(),name,amount});saveState();render();
+  document.getElementById('new-debt-name').value='';
+  document.getElementById('new-debt-amount').value='';
+}
+function saveDebt(id) {
+  const val=parseFloat(document.getElementById('debt-input-'+id).value)||0;
+  const d=state.debts.find(d=>d.id===id);
+  if(d){d.amount=val;saveState();render();}
+}
+function deleteDebt(id) { state.debts=state.debts.filter(d=>d.id!==id);saveState();render(); }
+
+// ── DATE MODAL ──
+function openDateModal(id) {
+  editingRecordId=id;
+  const r=state.records.find(r=>r.id===id);
+  if(!r) return;
+  document.getElementById('date-modal-input').value=r.date.slice(0,10);
+  document.getElementById('date-modal').classList.add('open');
+}
+function closeDateModal() {
+  document.getElementById('date-modal').classList.remove('open');
+  editingRecordId=null;
+}
+function confirmDateEdit() {
+  const val=document.getElementById('date-modal-input').value;
+  if(!val||!editingRecordId) return;
+  const r=state.records.find(r=>r.id===editingRecordId);
+  if(r){r.date=val;saveState();render();}
+  closeDateModal();
+}
+
+
+
+// ── PANEL STATE ──
+let sideOpen=false, bottomOpen=false, settingsOpen=false;
+const sidePanel=document.getElementById('side-panel');
+const bottomPanel=document.getElementById('bottom-panel');
+const settingsPanel=document.getElementById('settings-panel');
+const overlay=document.getElementById('overlay');
+
+function clamp(v,a,b){return v<a?a:v>b?b:v;}
+function SW(){return sidePanel.offsetWidth||window.innerWidth*0.88;}
+function BH(){return bottomPanel.offsetHeight||300;}
+function STW(){return settingsPanel.offsetWidth||window.innerWidth*0.88;}
+
+// instant set — no transition
+function setPanelX(el,x){el.style.transition='none';el.style.transform=`translateX(${x}px)`;}
+function setPanelY(el,y){el.style.transition='none';el.style.transform=`translateY(${y}px)`;}
+function setOv(v){overlay.style.transition='none';overlay.style.opacity=v;overlay.style.pointerEvents=v>0?'all':'none';}
+
+// snap with short transition
+function snapPanel(el,tf){
+  el.style.transition='transform 0.18s cubic-bezier(0.25,0.46,0.45,0.94)';
+  el.style.transform=tf;
+  setTimeout(()=>{el.style.transition='none';},200);
+}
+function snapOv(v){
+  overlay.style.transition='opacity 0.18s';
+  overlay.style.opacity=v;
+  overlay.style.pointerEvents=v>0?'all':'none';
+  setTimeout(()=>{overlay.style.transition='none';},200);
+}
+
+function openSide(){sideOpen=true;snapPanel(sidePanel,'translateX(0)');snapOv('0.5');}
+function closeSide(){sideOpen=false;snapPanel(sidePanel,`translateX(-${SW()}px)`);if(!bottomOpen&&!settingsOpen)snapOv('0');}
+function openBottom(){bottomOpen=true;snapPanel(bottomPanel,'translateY(0)');snapOv('0.5');}
+function closeBottom(){
+  bottomOpen=false;snapPanel(bottomPanel,`translateY(${BH()}px)`);
+  if(!sideOpen&&!settingsOpen)snapOv('0');
+  document.getElementById('custom-income-row').style.display='none';
+}
+function openSettings(){settingsOpen=true;snapPanel(settingsPanel,'translateX(0)');snapOv('0.5');}
+function closeSettings(){settingsOpen=false;snapPanel(settingsPanel,`translateX(${STW()}px)`);if(!sideOpen&&!bottomOpen)snapOv('0');}
+function closeAllPanels(){
+  if(sideOpen)closeSide();
+  if(bottomOpen)closeBottom();
+  if(settingsOpen)closeSettings();
+}
+
+// ── UNIFIED TOUCH ──
+(function(){
+  let t0x,t0y,curX,curY;
+  let axis=null; // 'h'|'v'
+  let panel=null; // 'side'|'bottom'|'settings'
+  let velX=0,velY=0,prevX,prevY,prevT;
+
+  document.addEventListener('touchstart',function(e){
+    if(e.touches.length>1){axis=null;panel=null;return;}
+    const t=e.touches[0];
+    t0x=curX=prevX=t.clientX;
+    t0y=curY=prevY=t.clientY;
+    prevT=performance.now();
+    velX=0;velY=0;axis=null;panel=null;
+  },{passive:true});
+
+  document.addEventListener('touchmove',function(e){
+    if(!e.touches.length||e.touches.length>1) return;
+    const t=e.touches[0];
+    const now=performance.now();
+    const dt=Math.max(now-prevT,1);
+    velX=velX*0.5+(t.clientX-prevX)/dt*0.5;
+    velY=velY*0.5+(t.clientY-prevY)/dt*0.5;
+    prevX=t.clientX;prevY=t.clientY;prevT=now;
+    curX=t.clientX;curY=t.clientY;
+
+    const dx=curX-t0x, dy=curY-t0y;
+
+    if(!axis){
+      if(Math.abs(dx)<3&&Math.abs(dy)<3) return;
+      axis=Math.abs(dx)>=Math.abs(dy)?'h':'v';
+    }
+
+    if(axis==='h'){
+      if(!panel){
+        if(sideOpen||(dx>0&&!bottomOpen&&!settingsOpen)) panel='side';
+        else if(settingsOpen||(dx<0&&!bottomOpen&&!sideOpen)) panel='settings';
+        else return;
+      }
+      e.preventDefault();
+      if(panel==='side'){
+        const w=SW(), base=sideOpen?0:-w;
+        const off=clamp(base+dx,-w,0);
+        setPanelX(sidePanel,off);
+        setOv(clamp((off+w)/w*0.5,0,0.5));
+      } else {
+        const w=STW(), base=settingsOpen?0:w;
+        const off=clamp(base+dx,0,w);
+        setPanelX(settingsPanel,off);
+        setOv(clamp((w-off)/w*0.5,0,0.5));
+      }
+    } else {
+      if(!panel){
+        if(bottomOpen||(dy<0&&!sideOpen&&!settingsOpen)) panel='bottom';
+        else return;
+      }
+      e.preventDefault();
+      if(panel==='bottom'){
+        const h=BH(), base=bottomOpen?0:h;
+        const off=clamp(base+dy,0,h);
+        setPanelY(bottomPanel,off);
+        setOv(clamp((h-off)/h*0.5,0,0.5));
+      }
+    }
+  },{passive:false});
+
+  document.addEventListener('touchend',function(){
+    if(!panel){return;}
+    const VT=0.25;
+    if(panel==='side'){
+      const dx=curX-t0x;
+      (Math.abs(velX)>VT?velX>0:dx>-SW()*0.35)?openSide():closeSide();
+    } else if(panel==='settings'){
+      const dx=curX-t0x;
+      (Math.abs(velX)>VT?velX<0:dx<STW()*0.35)?openSettings():closeSettings();
+    } else {
+      const dy=curY-t0y;
+      (Math.abs(velY)>VT?velY<0:dy<BH()*0.35)?openBottom():closeBottom();
+    }
+    axis=null;panel=null;
+  });
+
+  document.addEventListener('touchcancel',function(){
+    // snap back to current open/close state without animation
+    if(sideOpen)snapPanel(sidePanel,'translateX(0)');
+    else snapPanel(sidePanel,`translateX(-${SW()}px)`);
+    if(bottomOpen)snapPanel(bottomPanel,'translateY(0)');
+    else snapPanel(bottomPanel,`translateY(${BH()}px)`);
+    if(settingsOpen)snapPanel(settingsPanel,'translateX(0)');
+    else snapPanel(settingsPanel,`translateX(${STW()}px)`);
+    axis=null;panel=null;
+  });
+})();
+
+render();
+</script>
+</body>
+</html>
